@@ -2,13 +2,11 @@
 
 **An MCP server for antibody and biologics research — PubMed, ClinicalTrials.gov, RCSB PDB and antibody numbering in one tool call.**
 
+[![PyPI](https://img.shields.io/pypi/v/antibody-mcp)](https://pypi.org/project/antibody-mcp/)
 [![CI](https://github.com/partrita/antibody-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/partrita/antibody-mcp/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![MCP](https://img.shields.io/badge/MCP-compatible-6f42c1)](https://modelcontextprotocol.io)
-<!-- PyPI badge: enable after the first release
-[![PyPI](https://img.shields.io/pypi/v/antibody-mcp)](https://pypi.org/project/antibody-mcp/)
--->
 
 Give Claude Desktop, Claude Code, Cursor or any MCP-compatible agent the four things an
 antibody engineer looks up every day: **what has been published**, **what is in the clinic**,
@@ -37,7 +35,7 @@ retry with a better query instead of losing the turn.
 ## Quick start
 
 ```bash
-# Run without installing (once published to PyPI)
+# Run without installing
 uvx antibody-mcp
 
 # or install it into a project
