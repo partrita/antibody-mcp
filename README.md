@@ -76,6 +76,67 @@ uv add "antibody-mcp[numbering]"
 claude mcp add antibody -- uvx antibody-mcp
 ```
 
+### Antigravity CLI (`agy`)
+
+`~/.gemini/config/mcp_config.json` for every project, or `.agents/mcp_config.json` inside a
+workspace:
+
+```json
+{
+  "mcpServers": {
+    "antibody": {
+      "command": "uvx",
+      "args": ["antibody-mcp"],
+      "env": {
+        "NCBI_EMAIL": "you@example.com"
+      }
+    }
+  }
+}
+```
+
+### Codex CLI (`codex`)
+
+`~/.codex/config.toml` (global) or `.codex/config.toml` in a project:
+
+```toml
+[mcp_servers.antibody]
+command = "uvx"
+args = ["antibody-mcp"]
+env = { "NCBI_EMAIL" = "you@example.com" }
+```
+
+Or let the CLI write it:
+
+```bash
+codex mcp add antibody --env NCBI_EMAIL=you@example.com -- uvx antibody-mcp
+```
+
+### OpenCode CLI (`opencode`)
+
+```bash
+opencode mcp add antibody --env NCBI_EMAIL=you@example.com -- uvx antibody-mcp
+```
+
+or by hand in `~/.config/opencode/opencode.jsonc` (global) or `opencode.jsonc` in a project:
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "antibody": {
+        "type": "local",
+        "command": ["uvx", "antibody-mcp"],
+        "environment": {
+          "NCBI_EMAIL": "you@example.com"
+        }
+      }
+    }
+  }
+}
+```
+
 Restart the client and ask:
 
 > *"Find recent papers on anti-PD-1 nanobodies, then show me the chain composition of PDB 5DK3."*
