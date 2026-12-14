@@ -310,14 +310,14 @@ npx @modelcontextprotocol/inspector uv run antibody-mcp
 
 ## Status and roadmap
 
-- **Unreleased (next patch)** — `search_clinical_trials` takes `phase` and `study_type`
+- **0.1.1** — `search_clinical_trials` takes `phase` and `study_type`
   (interventional by default) and returns `total_count`; `get_pdb_entry` returns
   `deposit_date` and `released` as separate fields instead of the old `deposited`, which
   actually carried the release date; the numbering install path and the missing-`abcat`
   error now name the `uvx --python 3.14 ...` launcher and the real import error; README
   examples come from real runs; the `numbering` extra is marker-gated so `uv sync` works
   below Python 3.14 again.
-- **0.1.0 (this scaffold)** — tool signatures, HTTP clients, error envelopes, smoke tests.
+- **0.1.0** — tool signatures, HTTP clients, error envelopes, smoke tests.
   The PubMed / ClinicalTrials / PDB paths are implemented; responses are normalised but not
   cached.
 - [ ] Response cache (SQLite, 24 h TTL) to make repeated agent calls free
