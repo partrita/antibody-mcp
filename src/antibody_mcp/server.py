@@ -24,6 +24,7 @@ Use this server for antibody, protein-engineering and translational research que
 
 - search_pubmed for published evidence (returns PMID + DOI + URL).
 - search_clinical_trials for trials, recruitment status and phases (returns NCT + URL).
+  Interventional trials by default; filter with phase, widen with study_type.
 - get_pdb_entry for structures and chain composition (returns PDB ID + download URLs).
 - annotate_antibody for IMGT/Kabat/Chothia numbering and CDR boundaries of a V domain.
 
@@ -84,17 +85,39 @@ def search_clinical_trials(
             )
         ),
     ] = None,
+    phase: Annotated[
+        str | None,
+        Field(
+            description=(
+                "Phase filter: EARLY_PHASE1, PHASE1, PHASE2, PHASE3, PHASE4 or NA "
+                "(short '2' and 'phase 2,phase 3' work too). Omit for every phase."
+            )
+        ),
+    ] = None,
+    study_type: Annotated[
+        str | None,
+        Field(
+            description=(
+                "INTERVENTIONAL (default), OBSERVATIONAL, EXPANDED_ACCESS or ANY to "
+                "drop the type filter."
+            )
+        ),
+    ] = "INTERVENTIONAL",
     max_results: Annotated[int, Field(ge=1, le=50, description="Trials to return.")] = 5,
 ) -> dict[str, Any]:
-    """Search ClinicalTrials.gov for trials and return phase, status, sponsor and dates.
+    """Search ClinicalTrials.gov and return phase, status, sponsor, dates and a total count.
 
-    Sorted by most recent update. Useful for competitive landscape and recruitment checks.
+    Interventional studies are searched by default. Sorted by most recent update;
+    ``total_count`` is how many studies match on the server, ``count`` how many came back.
+    Useful for competitive landscape and recruitment checks.
     """
     try:
         return clients.search_clinical_trials(
             condition,
             intervention=intervention,
             status=status,
+            phase=phase,
+            study_type=study_type,
             max_results=max_results,
         )
     except Exception as exc:  # noqa: BLE001
@@ -111,8 +134,8 @@ def get_pdb_entry(
 ) -> dict[str, Any]:
     """Fetch a PDB entry summary: title, method, resolution, polymer entities and files.
 
-    Use it to confirm that a structure exists, what chains it contains, and where to download
-    coordinates. Coordinates themselves are returned as URLs, not inline.
+    Returns the deposition date and the release date as separate fields, because they
+    differ and only one of them is the public date.
     """
     try:
         return clients.get_pdb_entry(pdb_id, include_fasta=include_fasta)
@@ -133,8 +156,9 @@ def annotate_antibody(
 ) -> dict[str, Any]:
     """Number an antibody V domain and return chain type, CDR and framework boundaries.
 
-    Requires the optional 'abcat' extra (Python 3.14+). Without it, the response explains how
-    to install numbering support instead of failing.
+    Requires the optional 'abcat' extra, which needs Python 3.14+ (the documented uvx
+    command in the README installs it). Without it the response reports the real import
+    error and the exact launcher to change.
     """
     try:
         return annotate_sequence(sequence, scheme=scheme)

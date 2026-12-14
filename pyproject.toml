@@ -36,7 +36,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-numbering = ["abcat"]
+# abcat declares requires-python >= 3.14. The marker keeps `uv sync` / `uvx` resolvable on
+# 3.10-3.13 (they skip it and the tool reports the launcher change); the documented command
+# is: uvx --python 3.14 --from "antibody-mcp[numbering]" antibody-mcp
+numbering = ["abcat; python_version >= '3.14'"]
 dev = [
     "pytest>=8.0",
     "ruff>=0.5",

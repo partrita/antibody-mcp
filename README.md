@@ -8,6 +8,11 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![MCP](https://img.shields.io/badge/MCP-compatible-6f42c1)](https://modelcontextprotocol.io)
 
+> **Python 3.10+ for the server, 3.14+ for antibody numbering.** `abcat`, the numbering
+> engine behind `annotate_antibody`, requires Python 3.14; the PubMed, trials and PDB tools
+> run on 3.10+. Skip to [Numbering needs Python 3.14](#numbering-needs-python-314) before
+> pasting a config if you want all four tools.
+
 Give Claude Desktop, Claude Code, Cursor or any MCP-compatible agent the four things an
 antibody engineer looks up every day: **what has been published**, **what is in the clinic**,
 **what the structure looks like**, and **how the sequence numbers**.
@@ -23,7 +28,7 @@ No API keys are required. Everything is queried from free public endpoints.
 | PubMed search | ✅ | ✅ with date windows and DOI/PMID |
 | ClinicalTrials.gov | ⚠️ often missing | ✅ status / phase / intervention filters |
 | PDB | ⚠️ raw file dump | ✅ entry summary + chain composition, coordinates on demand |
-| Antibody numbering | ❌ | ✅ IMGT · Kabat · Chothia · Martin · AHo + CDR1/2/3 via [`abcat`](https://github.com/partrita/abcat) |
+| Antibody numbering | ❌ | ✅ IMGT · Kabat · Chothia · Martin · AHo + CDR1/2/3 via [`abcat`](https://github.com/partrita/abcat) — needs Python 3.14+ and an extra install step |
 | Context cost | large blobs | compact JSON, one record per hit |
 
 The tools are designed to be **cheap in tokens and explicit about sources**: every result
@@ -35,16 +40,43 @@ retry with a better query instead of losing the turn.
 ## Quick start
 
 ```bash
-# Run without installing
+# Three tools: PubMed, ClinicalTrials.gov, PDB (Python 3.10+)
 uvx antibody-mcp
+
+# All four tools, including antibody numbering (Python 3.14+)
+uvx --python 3.14 --from "antibody-mcp[numbering]" antibody-mcp
 
 # or install it into a project
 uv add antibody-mcp
-
-# numbering support is an optional extra (installs abcat / ANARCI)
-# note: abcat currently requires Python 3.14+, the rest of the server does not
-uv add "antibody-mcp[numbering]"
 ```
+
+### Numbering needs Python 3.14
+
+`annotate_antibody` is the tool the other servers do not have, and it is the only part that
+needs Python 3.14: `abcat` (and the ANARCI stack under it) declares `requires-python >= 3.14`,
+the rest of the server runs on 3.10+. Three things follow, and all three bit early users:
+
+- `uvx antibody-mcp` gives you three tools. `annotate_antibody` then answers with the real
+  import error and the exact launcher change, instead of a generic "install abcat"
+  suggestion that cannot work.
+- **The launch command is what installs numbering.** `uvx` runs the server from a throwaway
+  environment, so `pip install abcat` or `uv add "antibody-mcp[numbering]"` in some other
+  environment never reaches the interpreter that serves your client.
+- The `numbering` extra is gated with `python_version >= '3.14'`, so `uvx`, `uv sync` and
+  `uv run` still start on 3.10–3.13; numbering is simply not installed there and
+  `annotate_antibody` says so. To actually get it, pin the interpreter with `--python 3.14`
+  (uv downloads a matching one if you do not have it).
+
+| Client | Launcher that installs numbering |
+| --- | --- |
+| Claude Desktop · Cursor | `"command": "uvx"`, `"args": ["--python", "3.14", "--from", "antibody-mcp[numbering]", "antibody-mcp"]` |
+| Claude Code | `claude mcp add antibody -- uvx --python 3.14 --from "antibody-mcp[numbering]" antibody-mcp` |
+| Antigravity CLI | same `args` array as Claude Desktop |
+| Codex CLI | `args = ["--python", "3.14", "--from", "antibody-mcp[numbering]", "antibody-mcp"]` |
+| OpenCode | `"command": ["uvx", "--python", "3.14", "--from", "antibody-mcp[numbering]", "antibody-mcp"]` |
+
+All client configs below start the three-tool server; swap in the launcher from the table
+when you want numbering as well.
 
 ### Claude Desktop
 
@@ -148,28 +180,69 @@ Restart the client and ask:
 | Tool | Arguments | What it returns | Source |
 | --- | --- | --- | --- |
 | `search_pubmed` | `query`, `max_results=5`, `years=5` | PMID, title, journal, year, authors, DOI, URL. Sorted by relevance. | NCBI E-utilities |
-| `search_clinical_trials` | `condition`, `intervention?`, `status?`, `max_results=5` | NCT id, title, status, phase, conditions, interventions, sponsor, dates, URL | ClinicalTrials.gov API v2 |
-| `get_pdb_entry` | `pdb_id`, `include_fasta=false` | Title, method, resolution, deposition date, polymer entities + descriptions, download URL, optional FASTA | RCSB PDB Data API |
+| `search_clinical_trials` | `condition`, `intervention?`, `status?`, `phase?`, `study_type="INTERVENTIONAL"`, `max_results=5` | `total_count` for the whole query plus NCT id, title, status, phase, conditions, interventions, sponsor, dates, URL | ClinicalTrials.gov API v2 |
+| `get_pdb_entry` | `pdb_id`, `include_fasta=false` | Title, method, resolution, `deposit_date`, `released`, polymer entities + descriptions, download URL, optional FASTA | RCSB PDB Data API |
 | `annotate_antibody` | `sequence`, `scheme="imgt"` | Chain type (VH/VK/VL), numbering scheme, CDR1/2/3 and framework sequences, isotype/subclass when a constant region is present | [`abcat`](https://github.com/partrita/abcat) (optional) |
 
 `scheme` accepts `imgt`, `kabat`, `chothia`, `martin`, `aho`.
 
-### Example tool output (trimmed)
+`phase` takes `EARLY_PHASE1`, `PHASE1`–`PHASE4` or `NA` (short `2`, or `phase 2,phase 3`, also
+work). Trials are interventional by default; pass `study_type="any"` to include observational
+studies. `total_count` is the number of matching studies on the server, so it is larger than
+the `count` of records returned.
+
+### Example tool output
+
+Real output of `search_pubmed("anti-PD-1 nanobody", max_results=2, years=5)` on 2026-12-15,
+unmodified:
 
 ```json
 {
   "query": "anti-PD-1 nanobody",
-  "count": 1,
+  "term": "(anti-PD-1 nanobody) AND (2022:3000[dp])",
+  "count": 2,
   "results": [
     {
-      "pmid": "31234567",
-      "title": "A compact anti-PD-1 nanobody with…",
-      "journal": "mAbs",
-      "year": "2024",
-      "doi": "10.1080/19420862.2024.xxxxxxx",
-      "url": "https://pubmed.ncbi.nlm.nih.gov/31234567/"
+      "pmid": "38031188",
+      "title": "Nanobody-based trispecific T cell engager (Nb-TriTE) enhances therapeutic efficacy by overcoming tumor-mediated immunosuppression",
+      "journal": "Journal of hematology & oncology",
+      "year": "2023",
+      "authors": [
+        "Ding Z",
+        "Sun S",
+        "Wang X"
+      ],
+      "author_count": 13,
+      "doi": "10.1186/s13045-023-01507-4",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/38031188/"
+    },
+    {
+      "pmid": "41134065",
+      "title": "Anti-PD-1 Nanobody-Armored MSLN CAR-T Therapy for Malignant Mesothelioma: Preclinical and Clinical Studies",
+      "journal": "Advanced science (Weinheim, Baden-Wurttemberg, Germany)",
+      "year": "2026",
+      "authors": [
+        "Sun Y",
+        "Yang H",
+        "Xu Q"
+      ],
+      "author_count": 24,
+      "doi": "10.1002/advs.202508754",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/41134065/"
     }
   ]
+}
+```
+
+Dates are the field to watch in `get_pdb_entry`: `deposit_date` is when the coordinates
+arrived at the PDB, `released` is when they became public. They are different days, and only
+one of them supports a priority claim:
+
+```json
+{
+  "pdb_id": "5DK3",
+  "deposit_date": "2015-09-02T00:00:00.000+00:00",
+  "released": "2015-11-18T00:00:00.000+00:00"
 }
 ```
 
@@ -215,10 +288,16 @@ src/antibody_mcp/
 ```bash
 git clone https://github.com/partrita/antibody-mcp.git
 cd antibody-mcp
-uv sync --extra dev          # numbering is optional and needs Python 3.14+
+uv sync --extra dev               # base tools; numbering is optional and needs Python 3.14+
 uv run pytest -q
 uv run ruff check .
-uv run antibody-mcp          # starts the stdio server
+uv run antibody-mcp               # starts the stdio server
+
+# with numbering (abcat needs Python 3.14+, uv fetches an interpreter if needed)
+uv run -p 3.14 --extra numbering antibody-mcp
+
+# live checks against PubMed, ClinicalTrials.gov and RCSB (skipped by default)
+ANTIBODY_MCP_LIVE=1 uv run pytest tests/test_live.py -q
 ```
 
 Inspect the server interactively:
@@ -231,6 +310,13 @@ npx @modelcontextprotocol/inspector uv run antibody-mcp
 
 ## Status and roadmap
 
+- **Unreleased (next patch)** — `search_clinical_trials` takes `phase` and `study_type`
+  (interventional by default) and returns `total_count`; `get_pdb_entry` returns
+  `deposit_date` and `released` as separate fields instead of the old `deposited`, which
+  actually carried the release date; the numbering install path and the missing-`abcat`
+  error now name the `uvx --python 3.14 ...` launcher and the real import error; README
+  examples come from real runs; the `numbering` extra is marker-gated so `uv sync` works
+  below Python 3.14 again.
 - **0.1.0 (this scaffold)** — tool signatures, HTTP clients, error envelopes, smoke tests.
   The PubMed / ClinicalTrials / PDB paths are implemented; responses are normalised but not
   cached.

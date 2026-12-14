@@ -162,25 +162,142 @@ def search_pubmed(query: str, max_results: int = 5, years: int = 5) -> dict[str,
 
 # --------------------------------------------------------------- ClinicalTrials.gov
 
+# Phase and study-type values ClinicalTrials.gov accepts in its filter language.
+CTGOV_PHASES = ("EARLY_PHASE1", "PHASE1", "PHASE2", "PHASE3", "PHASE4", "NA")
+CTGOV_STUDY_TYPES = ("INTERVENTIONAL", "OBSERVATIONAL", "EXPANDED_ACCESS")
+
+_PHASE_ALIASES = {
+    "EARLYPHASE1": "EARLY_PHASE1",
+    "EARLY1": "EARLY_PHASE1",
+    "PHASE1": "PHASE1",
+    "1": "PHASE1",
+    "PHASE2": "PHASE2",
+    "2": "PHASE2",
+    "PHASE3": "PHASE3",
+    "3": "PHASE3",
+    "PHASE4": "PHASE4",
+    "4": "PHASE4",
+    "NA": "NA",
+    "NOTAPPLICABLE": "NA",
+}
+
+_STUDY_TYPE_ALIASES: dict[str, str | None] = {
+    "ANY": None,
+    "ALL": None,
+    "BOTH": None,
+    "INTERVENTIONAL": "INTERVENTIONAL",
+    "INT": "INTERVENTIONAL",
+    "TRIAL": "INTERVENTIONAL",
+    "OBSERVATIONAL": "OBSERVATIONAL",
+    "OBS": "OBSERVATIONAL",
+    "EXPANDEDACCESS": "EXPANDED_ACCESS",
+    "EXPANDED": "EXPANDED_ACCESS",
+}
+
+
+def _squash(value: str) -> str:
+    """Upper-case a user token and drop the separators people sprinkle into it."""
+    return re.sub(r"[\s_\-/]", "", value).upper()
+
+
+def normalize_phases(phase: str | None) -> list[str]:
+    """Turn a phase request into ClinicalTrials.gov phase codes.
+
+    Accepts the API spelling (``PHASE2``), the short form (``2``), a friendly
+    ``phase 2`` and comma-separated combinations such as ``PHASE2,PHASE3``.
+    """
+    if not phase or not phase.strip():
+        return []
+    codes: list[str] = []
+    for token in re.split(r"[,;]", phase):
+        key = _squash(token)
+        if not key:
+            continue
+        if key not in _PHASE_ALIASES:
+            raise ValueError(
+                f"unknown phase '{token.strip()}'; use one of {', '.join(CTGOV_PHASES)} "
+                "(2 or 'phase 2' also work)"
+            )
+        code = _PHASE_ALIASES[key]
+        if code not in codes:
+            codes.append(code)
+    return codes
+
+
+def normalize_study_type(study_type: str | None) -> str | None:
+    """Map a study-type request to an API code; ``None`` means no type filter."""
+    if not study_type or not study_type.strip():
+        return None
+    key = _squash(study_type)
+    if key not in _STUDY_TYPE_ALIASES:
+        raise ValueError(
+            f"unknown study type '{study_type.strip()}'; use one of "
+            f"{', '.join(CTGOV_STUDY_TYPES)} or ANY"
+        )
+    return _STUDY_TYPE_ALIASES[key]
+
+
+def ctgov_filter(study_type: str | None, phases: list[str]) -> str | None:
+    """Build an ``AREA[...]`` expression for ``filter.advanced``.
+
+    ``filter.advanced`` is the one API v2 parameter that combines several
+    values with OR, which ``aggFilters`` cannot do (it accepts a single value
+    per filter name).
+    """
+    clauses: list[str] = []
+    if study_type:
+        clauses.append(f"AREA[StudyType]{study_type}")
+    if len(phases) == 1:
+        clauses.append(f"AREA[Phase]{phases[0]}")
+    elif phases:
+        clauses.append("AREA[Phase](" + " OR ".join(phases) + ")")
+    return " AND ".join(clauses) or None
+
+
+def _status_filter(status: str | None) -> str | None:
+    """Normalise one or more overall-status values into the comma-separated form."""
+    if not status or not status.strip():
+        return None
+    values = [
+        _squash(value)
+        for value in re.split(r"[,;]", status)
+        if value.strip()
+    ]
+    return ",".join(values) or None
+
 
 def search_clinical_trials(
     condition: str,
     intervention: str | None = None,
     status: str | None = None,
+    phase: str | None = None,
+    study_type: str | None = "INTERVENTIONAL",
     max_results: int = 5,
 ) -> dict[str, Any]:
-    """Search ClinicalTrials.gov (API v2) by condition and optional intervention/status."""
+    """Search ClinicalTrials.gov (API v2) by condition, intervention, status and phase.
+
+    Interventional trials are the default; pass ``study_type="any"`` to include
+    observational records. ``total_count`` is the number of matching studies on
+    the server, so it is larger than ``count`` (the records returned here).
+    """
     if not condition.strip():
         raise ValueError("condition must not be empty")
+    phases = normalize_phases(phase)
+    type_code = normalize_study_type(study_type)
+    status_code = _status_filter(status)
+
     params: dict[str, Any] = {
         "query.cond": condition.strip(),
         "pageSize": max(1, min(max_results, 50)),
         "sort": "LastUpdatePostDate:desc",
+        "countTotal": "true",
     }
     if intervention and intervention.strip():
         params["query.intr"] = intervention.strip()
-    if status and status.strip():
-        params["filter.overallStatus"] = status.strip().upper().replace(" ", "_")
+    if status_code:
+        params["filter.overallStatus"] = status_code
+    if advanced := ctgov_filter(type_code, phases):
+        params["filter.advanced"] = advanced
 
     payload = _get_json(CTGOV_API, params)
     studies = payload.get("studies", []) or []
@@ -219,7 +336,10 @@ def search_clinical_trials(
     return {
         "condition": condition,
         "intervention": intervention,
-        "status": params.get("filter.overallStatus"),
+        "status": status_code,
+        "phases": phases or None,
+        "study_type": type_code,
+        "total_count": payload.get("totalCount"),
         "count": len(records),
         "results": records,
     }
@@ -271,7 +391,11 @@ def get_pdb_entry(pdb_id: str, include_fasta: bool = False) -> dict[str, Any]:
             None,
         ),
         "resolution_angstrom": resolutions[0] if resolutions else None,
-        "deposited": _dig(entry, "rcsb_accession_info", "initial_release_date"),
+        # PDB has two different dates and people quote them for priority claims:
+        # deposit_date is when the coordinates arrived, initial_release_date is
+        # when they became public (5DK3: 2015-09-02 vs 2015-11-18).
+        "deposit_date": _dig(entry, "rcsb_accession_info", "deposit_date"),
+        "released": _dig(entry, "rcsb_accession_info", "initial_release_date"),
         "keywords": _dig(entry, "struct_keywords", "pdbx_keywords"),
         "polymer_entity_count": _dig(entry, "rcsb_entry_info", "polymer_entity_count"),
         "polymer_entities": _entity_summaries(clean),
