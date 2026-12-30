@@ -336,4 +336,4 @@ agent could answer.
 
 ## License
 
-MIT © Kim Taeyun
+MIT © Taeyoon Kim
